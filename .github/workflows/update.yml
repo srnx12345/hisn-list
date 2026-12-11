@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '17 3 * * *'      # once a day
   workflow_dispatch:          # and on demand from the Actions tab
+  push:                       # and right after the lists or this file change
+    branches: [main]
+    paths:
+      - 'community/**'
+      - '.github/workflows/update.yml'
 
 permissions:
   contents: write
