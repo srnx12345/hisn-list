@@ -61,7 +61,33 @@ jobs:
           print(len(votes), "hashes with votes")
           PY
 
+      - name: Malicious sites for the Hisn browser extension
+        run: |
+          set -uo pipefail
+          curl -fsS --max-time 120 --retry 2 -o hostfile.txt "https://urlhaus.abuse.ch/downloads/hostfile/" || : > hostfile.txt
+          python3 - <<'PY'
+          import re
+          # big shared hosts are never blocked as a whole (one bad upload must not block the whole site)
+          keep_out = ("github.com", "githubusercontent.com", "google.com", "googleusercontent.com", "microsoft.com", "live.com", "dropbox.com", "dropboxusercontent.com", "discord.com", "discordapp.com", "discordapp.net", "amazonaws.com", "cloudfront.net", "bitbucket.org", "gitlab.com", "mediafire.com", "onedrive.com", "sharepoint.com", "telegram.org", "t.me", "yandex.ru", "mega.nz", "pastebin.com", "cdn.discordapp.com", "azureedge.net", "blob.core.windows.net", "r2.dev", "workers.dev", "pages.dev", "vercel.app", "netlify.app", "web.app", "firebaseapp.com", "appspot.com")
+          rx = re.compile(r"^[a-z0-9.-]+\.[a-z]{2,}$")
+          out = set()
+          for src in ("hostfile.txt", "community/domains.txt"):
+              try: lines = open(src, encoding="utf-8", errors="ignore").read().splitlines()
+              except FileNotFoundError: continue
+              for l in lines:
+                  l = l.split("#")[0].strip().lower().split()
+                  if not l: continue
+                  d = l[-1]
+                  if not rx.match(d) or any(d == k or d.endswith("." + k) for k in keep_out): continue
+                  out.add(d)
+          try: safe = {l.strip().lower() for l in open("community/safe-domains.txt", encoding="utf-8")}
+          except FileNotFoundError: safe = set()
+          out = sorted(out - safe)[:4000]
+          open("out/domains.txt", "w").write("\n".join(out) + "\n")
+          print(len(out), "domains")
+          PY
+
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload list out/full.txt.gz out/recent.txt.gz out/info.json out/votes.json --clobber
+        run: gh release upload list out/full.txt.gz out/recent.txt.gz out/info.json out/votes.json out/domains.txt --clobber

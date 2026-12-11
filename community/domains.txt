@@ -1,0 +1,1 @@
+# One domain per line: sites that the community confirmed as malicious (added by the maintainer).
