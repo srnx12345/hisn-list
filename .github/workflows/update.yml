@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  issues: read
 
 concurrency:
   group: update-list
@@ -41,7 +42,26 @@ jobs:
         shell: pwsh
         run: ./build-list.ps1 -CsvPath recent.csv -PrevFull prev/full.txt.gz -OutDir out -CommunityDir community
 
+      - name: Community votes (how many users reported each hash as malware / as safe)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 5000 --json body,labels > issues.json
+          python3 - <<'PY'
+          import json, re, datetime
+          votes = {}
+          for i in json.load(open("issues.json")):
+              labels = {l["name"] for l in i.get("labels", [])}
+              kind = 0 if ("report" in labels or "confirmed-malware" in labels) else 1 if ("false-alarm" in labels or "confirmed-safe" in labels) else None
+              m = re.search(r"\b[0-9a-fA-F]{64}\b", i.get("body") or "")
+              if kind is None or not m: continue
+              h = m.group(0).lower(); votes.setdefault(h, [0, 0])[kind] += 1
+          json.dump({"updated": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"), "votes": votes}, open("out/votes.json", "w"))
+          print(len(votes), "hashes with votes")
+          PY
+
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload list out/full.txt.gz out/recent.txt.gz out/info.json --clobber
+        run: gh release upload list out/full.txt.gz out/recent.txt.gz out/info.json out/votes.json --clobber
