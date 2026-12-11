@@ -1,0 +1,27 @@
+name: Setup labels
+
+# Creates (or updates) the four labels the community reports use. Runs when this file changes, or on demand.
+on:
+  push:
+    paths: ['.github/workflows/labels.yml']
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  labels:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Create labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh label create report            --color FBCA04 --description "New malware report from the Hisn app"     --force
+          gh label create false-alarm       --color C5DEF5 --description "New false alarm report from the Hisn app" --force
+          gh label create confirmed-malware --color B60205 --description "Maintainer confirmed: publish this hash"  --force
+          gh label create confirmed-safe    --color 0E8A16 --description "Maintainer confirmed: never flag this hash" --force
+          gh label list
