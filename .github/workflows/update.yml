@@ -39,7 +39,7 @@ jobs:
 
       - name: Build
         shell: pwsh
-        run: ./build-list.ps1 -CsvPath recent.csv -PrevFull prev/full.txt.gz -OutDir out
+        run: ./build-list.ps1 -CsvPath recent.csv -PrevFull prev/full.txt.gz -OutDir out -CommunityDir community
 
       - name: Publish
         env:

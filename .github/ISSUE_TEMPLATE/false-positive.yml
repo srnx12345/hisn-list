@@ -1,0 +1,37 @@
+name: "بلاغ عن إنذار كاذب / Report a false alarm"
+description: "ملف سليم عدّه برنامج حصن خطرًا. A safe file that Hisn flagged by mistake."
+title: "Safe: "
+labels: ["false-alarm"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        يملأ برنامج «حصن» هذه الصفحة تلقائيًا. راجعها ثم اضغط Submit.
+        لا ترفع الملف نفسه هنا. البلاغ علني: لا تكتب معلومات شخصية.
+        The Hisn app fills this page in. Review it, then submit. Do not attach the file. This report is public.
+  - type: input
+    id: sha256
+    attributes:
+      label: "بصمة الملف SHA-256"
+    validations:
+      required: true
+  - type: input
+    id: size
+    attributes:
+      label: "الحجم بالبايت / Size in bytes"
+  - type: input
+    id: signer
+    attributes:
+      label: "الجهة الموقّعة / Signer"
+  - type: textarea
+    id: reasons
+    attributes:
+      label: "لماذا اشتبه فيه البرنامج / Why it was flagged"
+  - type: input
+    id: version
+    attributes:
+      label: "إصدار حصن / Hisn version"
+  - type: textarea
+    id: notes
+    attributes:
+      label: "ملاحظاتك (اختياري): ما هذا البرنامج ومن أين نزّلته؟ / Your notes (optional): what is this program and where did you get it?"

@@ -1,0 +1,49 @@
+name: Community reports
+
+# A maintainer confirms a report by adding a label to the issue:
+#   confirmed-malware  -> the hash goes into community/malware.txt and is published to everyone with the next list update
+#   confirmed-safe     -> the hash goes into community/safe.txt and is never published (fixes a false alarm)
+# Only people with write access to this repository can add labels, so a report alone never changes the list.
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: community
+  cancel-in-progress: false
+
+jobs:
+  accept:
+    if: github.event.label.name == 'confirmed-malware' || github.event.label.name == 'confirmed-safe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Add the hash from the issue
+        env:
+          BODY: ${{ github.event.issue.body }}
+          LABEL: ${{ github.event.label.name }}
+          NUM: ${{ github.event.issue.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          hash=$(printf '%s' "$BODY" | grep -oiE '\b[0-9a-f]{64}\b' | head -n1 | tr 'A-F' 'a-f' || true)
+          if [ -z "$hash" ]; then gh issue comment "$NUM" --body "No SHA-256 found in this report, nothing was added."; exit 0; fi
+          mkdir -p community
+          if [ "$LABEL" = "confirmed-malware" ]; then f=community/malware.txt; other=community/safe.txt; else f=community/safe.txt; other=community/malware.txt; fi
+          touch "$f" "$other"
+          # a hash is in one file only: the latest decision wins
+          grep -v "^$hash" "$other" > "$other.tmp" || true; mv "$other.tmp" "$other"
+          grep -q "^$hash" "$f" || echo "$hash|report $NUM" >> "$f"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add community
+          if git diff --cached --quiet; then echo "already listed"; else git commit -m "Community: $LABEL (#$NUM)"; git push; fi
+          gh issue comment "$NUM" --body "Confirmed. The change reaches everyone with the next daily list update. شكرًا، سيصل التغيير للجميع مع التحديث اليومي القادم."
+          gh issue close "$NUM"

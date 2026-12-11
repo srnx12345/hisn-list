@@ -1,0 +1,1 @@
+# one line per file: sha256|note   (added when a maintainer labels a report "confirmed-safe"; these hashes are never published)

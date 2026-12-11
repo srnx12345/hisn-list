@@ -13,3 +13,16 @@ No warranty: the list can contain mistakes. See the abuse.ch terms of use.
 
 1. Add a repository secret named `ABUSECH_AUTH_KEY` (Settings > Secrets and variables > Actions) holding the abuse.ch Auth-Key.
 2. Open the Actions tab, enable workflows, and run **Update hash list** once.
+
+## Community reports
+
+Users of the Hisn app can report, from inside the app, a malicious file that is not in the list yet, or a false alarm.
+The app opens a pre-filled issue form in the browser; the user reviews it and submits it with their own GitHub account.
+Only the file's SHA256 hash, size, signer and the reason it was flagged are sent: never the file, its location or the user's name.
+
+A report alone changes nothing. A maintainer reviews it (for example by looking the hash up on VirusTotal) and adds a label:
+
+- `confirmed-malware`: the hash is added to `community/malware.txt` and published to everyone with the next daily list.
+- `confirmed-safe`: the hash is added to `community/safe.txt` and is never published, even if the data source lists it (fixes a false alarm for everyone).
+
+The **Community reports** workflow does this automatically and closes the issue. Only people with write access can add labels.
