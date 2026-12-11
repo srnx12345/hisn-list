@@ -67,27 +67,46 @@ jobs:
           PY
 
       - name: Malicious sites for the Hisn browser extension
+        env:
+          ABUSECH_AUTH_KEY: ${{ secrets.ABUSECH_AUTH_KEY }}
         run: |
           set -uo pipefail
-          curl -fsS --max-time 120 --retry 2 -o hostfile.txt "https://urlhaus.abuse.ch/downloads/hostfile/" || : > hostfile.txt
+          # URLhaus: malware sites of the last 30 days (the old public hostfile needs a key since Oct 2026)
+          curl -fsS --max-time 180 --retry 2 -o urlhaus.csv "https://urlhaus-api.abuse.ch/v2/files/exports/${ABUSECH_AUTH_KEY}/recent.csv" || : > urlhaus.csv
+          # keep yesterday's list if today's download gives nothing
+          curl -fsSL --max-time 60 -o previous-domains.txt "https://github.com/${GITHUB_REPOSITORY}/releases/download/list/domains.txt" || : > previous-domains.txt
           python3 - <<'PY'
-          import re
+          import csv, re
+          from urllib.parse import urlsplit
           # big shared hosts are never blocked as a whole (one bad upload must not block the whole site)
           keep_out = ("github.com", "githubusercontent.com", "google.com", "googleusercontent.com", "microsoft.com", "live.com", "dropbox.com", "dropboxusercontent.com", "discord.com", "discordapp.com", "discordapp.net", "amazonaws.com", "cloudfront.net", "bitbucket.org", "gitlab.com", "mediafire.com", "onedrive.com", "sharepoint.com", "telegram.org", "t.me", "yandex.ru", "mega.nz", "pastebin.com", "cdn.discordapp.com", "azureedge.net", "blob.core.windows.net", "r2.dev", "workers.dev", "pages.dev", "vercel.app", "netlify.app", "web.app", "firebaseapp.com", "appspot.com")
           rx = re.compile(r"^[a-z0-9.-]+\.[a-z]{2,}$")
-          out = set()
-          for src in ("hostfile.txt", "community/domains.txt"):
-              try: lines = open(src, encoding="utf-8", errors="ignore").read().splitlines()
-              except FileNotFoundError: continue
-              for l in lines:
-                  l = l.split("#")[0].strip().lower().split()
-                  if not l: continue
-                  d = l[-1]
-                  if not rx.match(d) or any(d == k or d.endswith("." + k) for k in keep_out): continue
-                  out.add(d)
-          try: safe = {l.strip().lower() for l in open("community/safe-domains.txt", encoding="utf-8")}
-          except FileNotFoundError: safe = set()
-          out = sorted(out - safe)[:4000]
+          def ok(d):
+              d = (d or "").strip().lower().rstrip(".")
+              if not rx.match(d) or any(d == k or d.endswith("." + k) for k in keep_out): return None
+              return d
+          def plain(path):
+              try: lines = open(path, encoding="utf-8", errors="ignore").read().splitlines()
+              except FileNotFoundError: return []
+              return [l.split("#")[0].strip() for l in lines if l.split("#")[0].strip()]
+          online, older = set(), set()
+          rows = [l for l in open("urlhaus.csv", encoding="utf-8", errors="ignore") if not l.startswith("#")]
+          for r in csv.reader(rows):
+              if len(r) < 4: continue
+              try: d = ok(urlsplit(r[2].strip()).hostname)
+              except ValueError: continue
+              if d: (online if r[3].strip().lower() == "online" else older).add(d)
+          print(len(online), "online and", len(older), "older sites from URLhaus")
+          community = {d for d in map(ok, plain("community/domains.txt")) if d}
+          safe = {l.lower() for l in plain("community/safe-domains.txt")}
+          if not online and not older:
+              print("URLhaus gave nothing; keeping the previous list")
+              older = {d for d in map(ok, plain("previous-domains.txt")) if d}
+          # community first, then sites still online, then the rest, at most 4000
+          out = []
+          for group in (community, online, older):
+              for d in sorted(group - safe):
+                  if d not in out and len(out) < 4000: out.append(d)
           open("out/domains.txt", "w").write("\n".join(out) + "\n")
           print(len(out), "domains")
           PY
