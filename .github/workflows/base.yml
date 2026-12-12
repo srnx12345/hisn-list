@@ -31,7 +31,7 @@ jobs:
           ABUSECH_AUTH_KEY: ${{ secrets.ABUSECH_AUTH_KEY }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -uo pipefail
+          set +e -uo pipefail   # the default shell stops at the first error; here every try must run
           mkdir -p base-in out
           # curl errors never print the URL, so the key never reaches the report
           {
@@ -44,7 +44,7 @@ jobs:
             echo "MalwareBazaar try $try: exit $rc, $(stat -c%s "$f" 2>/dev/null || echo 0) bytes"
             if [ $rc -eq 0 ]; then ok=1; break; fi
             if [ $rc -eq 33 ] || [ $rc -eq 22 ]; then rm -f "$f"; fi   # no resume support / server error: start over next time
-            sleep 30
+            if [ $rc -eq 22 ]; then echo "  server refused (often: too many requests), waiting 15 minutes"; sleep 900; else sleep 30; fi
           done
           [ $ok -eq 1 ] && unzip -tq "$f" >/dev/null 2>&1 && echo "archive is a valid zip" || { echo "archive incomplete or invalid"; rm -f "$f"; }
           if curl -fsS --http1.1 --retry 3 --retry-all-errors --max-time 900 -o base-in/tf-full.csv.zip "https://threatfox-api.abuse.ch/v2/files/exports/${ABUSECH_AUTH_KEY}/full.csv.zip"; then echo "ThreatFox: $(stat -c%s base-in/tf-full.csv.zip) bytes"; else rm -f base-in/tf-full.csv.zip; echo "ThreatFox download failed"; fi
