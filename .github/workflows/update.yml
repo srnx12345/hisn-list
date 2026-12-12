@@ -111,9 +111,58 @@ jobs:
           print(len(out), "domains")
           PY
 
+      - name: Malware command servers (C2 addresses) for Hisn's connection check
+        env:
+          ABUSECH_AUTH_KEY: ${{ secrets.ABUSECH_AUTH_KEY }}
+        run: |
+          set -uo pipefail
+          # ThreatFox: IOCs of the last 48 h (the key stays secret: curl errors never print the URL). Feodo Tracker: botnet C2s of the last 30 days (public, CC0)
+          curl -fsS --max-time 180 --retry 2 -o threatfox.csv "https://threatfox-api.abuse.ch/v2/files/exports/${ABUSECH_AUTH_KEY}/recent.csv" || : > threatfox.csv
+          curl -fsS --max-time 60 --retry 2 -o feodo.txt "https://feodotracker.abuse.ch/downloads/ipblocklist.txt" || : > feodo.txt
+          curl -fsSL --max-time 60 -o previous-c2.txt "https://github.com/${GITHUB_REPOSITORY}/releases/download/list/c2-ips.txt" || : > previous-c2.txt
+          python3 - <<'PY'
+          import csv, datetime, ipaddress
+          today = datetime.datetime.now(datetime.timezone.utc).date()
+          # never listed: private ranges, big CDNs and public DNS (one bad customer must not cut the user off half the internet)
+          shared = [ipaddress.ip_network(n) for n in (
+              "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20",
+              "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13", "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+              "8.8.8.8/32", "8.8.4.4/32", "1.1.1.1/32", "1.0.0.1/32", "9.9.9.9/32", "149.112.112.112/32", "208.67.222.222/32", "208.67.220.220/32")]
+          def ok(s):
+              try: ip = ipaddress.ip_address(s.strip())
+              except ValueError: return None
+              if ip.version != 4 or not ip.is_global or any(ip in n for n in shared): return None
+              return str(ip)
+          seen = {}   # ip -> last day it was reported
+          def put(ip, day):
+              ip = ok(ip)
+              if ip and (ip not in seen or seen[ip] < day): seen[ip] = day
+          for line in open("previous-c2.txt", encoding="utf-8", errors="ignore"):
+              p = line.strip().split("|")
+              if len(p) == 2:
+                  try: put(p[0], datetime.date.fromisoformat(p[1]))
+                  except ValueError: pass
+          tf = 0
+          rows = [l for l in open("threatfox.csv", encoding="utf-8", errors="ignore") if l.strip() and not l.startswith("#")]
+          for r in csv.reader(rows, skipinitialspace=True):
+              # first_seen_utc, ioc_id, ioc_value, ioc_type, threat_type, fk_malware, malware_alias, malware_printable, last_seen_utc, confidence_level, ...
+              if len(r) < 10 or r[3].strip() != "ip:port" or r[4].strip() != "botnet_cc": continue
+              try: conf = int(r[9].strip() or 0)
+              except ValueError: conf = 0
+              if conf < 75: continue
+              put(r[2].strip().rsplit(":", 1)[0], today); tf += 1
+          fe = 0
+          for line in open("feodo.txt", encoding="utf-8", errors="ignore"):
+              if line.strip() and not line.startswith("#"):
+                  put(line, today); fe += 1
+          keep = sorted((ip for ip, d in seen.items() if (today - d).days <= 30), key=lambda ip: (-seen[ip].toordinal(), ip))[:20000]
+          open("out/c2-ips.txt", "w").write("".join("%s|%s\n" % (ip, seen[ip].isoformat()) for ip in keep))
+          print(tf, "ThreatFox C2 rows,", fe, "Feodo rows,", len(keep), "addresses published")
+          PY
+
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files="out/full.txt.gz out/recent.txt.gz out/info.json out/votes.json out/domains.txt"
+          files="out/full.txt.gz out/recent.txt.gz out/info.json out/votes.json out/domains.txt out/c2-ips.txt"
           gh release upload list $files --clobber
