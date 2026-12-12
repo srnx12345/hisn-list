@@ -124,8 +124,8 @@ jobs:
           echo "run: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
           if python3 build-base.py --need-rebuild base-in/base-info.json; then
             # the full dumps are regenerated hourly; we fetch them once a week
-            for name in full.zip full.csv.zip full.csv csv/full sha256_full.zip; do
-              if curl -fsS --max-time 1200 --retry 2 -o "base-in/mb-${name//\//_}" "https://mb-api.abuse.ch/v2/files/exports/${ABUSECH_AUTH_KEY}/$name"; then echo "MalwareBazaar archive: $name ($(stat -c%s "base-in/mb-${name//\//_}") bytes)"; break; else rm -f "base-in/mb-${name//\//_}"; fi
+            for name in full.csv.zip full.zip; do
+              if curl -fsS --http1.1 --max-time 1800 --retry 4 --retry-all-errors --retry-delay 30 -o "base-in/mb-${name//\//_}" "https://mb-api.abuse.ch/v2/files/exports/${ABUSECH_AUTH_KEY}/$name"; then echo "MalwareBazaar archive: $name ($(stat -c%s "base-in/mb-${name//\//_}") bytes)"; break; else rm -f "base-in/mb-${name//\//_}"; fi
             done
             for name in full.csv.zip full.json.zip; do
               if curl -fsS --max-time 600 --retry 2 -o "base-in/tf-$name" "https://threatfox-api.abuse.ch/v2/files/exports/${ABUSECH_AUTH_KEY}/$name"; then echo "ThreatFox export: $name ($(stat -c%s "base-in/tf-$name") bytes)"; break; else rm -f "base-in/tf-$name"; fi
