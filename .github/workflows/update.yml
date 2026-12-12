@@ -21,7 +21,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -111,38 +111,9 @@ jobs:
           print(len(out), "domains")
           PY
 
-      - name: Weekly base list (MalwareBazaar full archive + ThreatFox, published with abuse.ch's permission)
-        env:
-          ABUSECH_AUTH_KEY: ${{ secrets.ABUSECH_AUTH_KEY }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -uo pipefail
-          mkdir -p base-in out
-          gh release download list -p base-info.json -D base-in 2>/dev/null || true
-          # what happened is also published as base-build.txt (curl errors never print the URL, so the key stays secret)
-          {
-          echo "run: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          if python3 build-base.py --need-rebuild base-in/base-info.json; then
-            # the full dumps are regenerated hourly; we fetch them once a week
-            for name in full.csv.zip full.zip; do
-              if curl -fsS --http1.1 --max-time 1800 --retry 4 --retry-all-errors --retry-delay 30 -o "base-in/mb-${name//\//_}" "https://mb-api.abuse.ch/v2/files/exports/${ABUSECH_AUTH_KEY}/$name"; then echo "MalwareBazaar archive: $name ($(stat -c%s "base-in/mb-${name//\//_}") bytes)"; break; else rm -f "base-in/mb-${name//\//_}"; fi
-            done
-            for name in full.csv.zip full.json.zip; do
-              if curl -fsS --max-time 600 --retry 2 -o "base-in/tf-$name" "https://threatfox-api.abuse.ch/v2/files/exports/${ABUSECH_AUTH_KEY}/$name"; then echo "ThreatFox export: $name ($(stat -c%s "base-in/tf-$name") bytes)"; break; else rm -f "base-in/tf-$name"; fi
-            done
-            if python3 build-base.py --build base-in out --prev-full out/full.txt.gz --community community; then echo "BASE=1" >> "$GITHUB_ENV"; else echo "Base not built this time; the previous base stays published."; fi
-          else
-            echo "The base is less than a week old; not rebuilt."
-          fi
-          ls -la base-in 2>&1 | sed 's/^/  /'
-          } 2>&1 | tee out/base-build.txt
-          rm -rf base-in
-
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           files="out/full.txt.gz out/recent.txt.gz out/info.json out/votes.json out/domains.txt"
-          if [ -f out/base-build.txt ]; then files="$files out/base-build.txt"; fi
-          if [ "${BASE:-0}" = "1" ]; then files="$files out/base.db.gz out/base-families.txt out/base-info.json"; fi
           gh release upload list $files --clobber

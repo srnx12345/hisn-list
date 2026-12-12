@@ -1,0 +1,67 @@
+name: Weekly base list
+
+# The whole MalwareBazaar archive (Windows-relevant files) + ThreatFox file hashes, published with abuse.ch's permission.
+# Separate from the daily list so a slow archive download can never stop the daily update.
+on:
+  schedule:
+    - cron: '41 4 * * 0'      # once a week (Sunday)
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'build-base.py'
+      - '.github/workflows/base.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: base-list
+  cancel-in-progress: false
+
+jobs:
+  base:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the sources (key stays secret; resumes when the connection drops)
+        env:
+          ABUSECH_AUTH_KEY: ${{ secrets.ABUSECH_AUTH_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          mkdir -p base-in out
+          # curl errors never print the URL, so the key never reaches the report
+          {
+          echo "run: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          gh release download list -p full.txt.gz -D base-in 2>/dev/null && echo "daily list: $(stat -c%s base-in/full.txt.gz) bytes" || echo "no daily list yet"
+          # MalwareBazaar archive: up to 8 tries, each continues the partial file; a stall of 3 minutes counts as a drop
+          f=base-in/mb-full.csv.zip; ok=0
+          for try in 1 2 3 4 5 6 7 8; do
+            curl -fsS --http1.1 -C - --speed-limit 20000 --speed-time 180 --max-time 2400 -o "$f" "https://mb-api.abuse.ch/v2/files/exports/${ABUSECH_AUTH_KEY}/full.csv.zip"; rc=$?
+            echo "MalwareBazaar try $try: exit $rc, $(stat -c%s "$f" 2>/dev/null || echo 0) bytes"
+            if [ $rc -eq 0 ]; then ok=1; break; fi
+            if [ $rc -eq 33 ] || [ $rc -eq 22 ]; then rm -f "$f"; fi   # no resume support / server error: start over next time
+            sleep 30
+          done
+          [ $ok -eq 1 ] && unzip -tq "$f" >/dev/null 2>&1 && echo "archive is a valid zip" || { echo "archive incomplete or invalid"; rm -f "$f"; }
+          if curl -fsS --http1.1 --retry 3 --retry-all-errors --max-time 900 -o base-in/tf-full.csv.zip "https://threatfox-api.abuse.ch/v2/files/exports/${ABUSECH_AUTH_KEY}/full.csv.zip"; then echo "ThreatFox: $(stat -c%s base-in/tf-full.csv.zip) bytes"; else rm -f base-in/tf-full.csv.zip; echo "ThreatFox download failed"; fi
+          } 2>&1 | tee out/base-build.txt
+
+      - name: Build
+        run: |
+          set -uo pipefail
+          { if python3 build-base.py --build base-in out --prev-full base-in/full.txt.gz --community community; then echo "BASE=1" >> "$GITHUB_ENV"; else echo "Base not built this time; the previous base stays published."; fi; } 2>&1 | tee -a out/base-build.txt
+          rm -rf base-in
+
+      - name: Publish
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=""
+          [ -f out/base-build.txt ] && files="out/base-build.txt"
+          if [ "${BASE:-0}" = "1" ]; then files="$files out/base.db.gz out/base-families.txt out/base-info.json"; fi
+          [ -n "$files" ] && gh release upload list $files --clobber || true
