@@ -2,9 +2,11 @@
 
 A small list of SHA256 hashes of recently seen malware, rebuilt once a day and used by the free **Hisn** security tool for Windows.
 
-- **Data source:** [MalwareBazaar](https://bazaar.abuse.ch) by abuse.ch, published here with their permission.
+- **Data sources:** [MalwareBazaar](https://bazaar.abuse.ch) and [ThreatFox](https://threatfox.abuse.ch) by abuse.ch, published here with their permission.
 - **What is published:** only SHA256 hashes, malware family names and the day each hash was added. No samples.
 - **Files** (under the `list` release): `full.txt.gz` (last 12 months), `recent.txt.gz` (last 14 days), `info.json`.
+- **Weekly base:** `base.db.gz` (the whole MalwareBazaar archive of Windows-relevant files plus ThreatFox file hashes, rebuilt once a week), with `base-families.txt` and `base-info.json` (version, counts, SHA256 of the file).
+  Fixed-width lines `sha256|FFFF|DDDDD` sorted by hash: `FFFF` is the line number of the family in `base-families.txt` (0 = unknown), `DDDDD` the first-seen day since 2020-01-01. Built by `build-base.py`.
 - **Line format:** `sha256|family|day` where `day` is the number of days since 2020-01-01.
 
 No warranty: the list can contain mistakes. See the abuse.ch terms of use.
