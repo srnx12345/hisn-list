@@ -1,0 +1,11 @@
+{
+  "about": "Programs with vulnerabilities exploited in real attacks: the lowest safe version of each. Hisn warns when an installed version is older. Edit this file to update every Hisn device the next day.",
+  "apps": [
+    { "name": "WinRAR", "min": "7.13", "why": "ثغرة تجعل فتح ملف مضغوط يزرع برنامجًا في بدء التشغيل (استُغلت في هجمات)" },
+    { "name": "7-Zip", "min": "25.0", "why": "ثغرات تسمح لملف مضغوط بتجاوز تحذير ويندوز أو الكتابة خارج المجلد (استُغلت في هجمات)" },
+    { "name": "PuTTY", "min": "0.81", "why": "ثغرة تكشف مفتاح الدخول الخاص (ECDSA) لمن يراقب اتصالاتك" },
+    { "name": "KeePass Password Safe 2", "min": "2.54", "why": "ثغرة تكشف كلمة المرور الرئيسية من ذاكرة الجهاز" },
+    { "name": "VLC media player", "min": "3.0.21", "why": "ثغرة تسمح لملف فيديو خبيث بتشغيل كود على جهازك" },
+    { "name": "Notepad++", "min": "8.8.9", "why": "محدّث البرنامج في النسخ الأقدم كان يمكن خداعه لتنزيل برنامج خبيث" }
+  ]
+}

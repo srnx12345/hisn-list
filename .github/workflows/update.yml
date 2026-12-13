@@ -172,5 +172,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files="out/full.txt.gz out/recent.txt.gz out/info.json out/votes.json out/domains.txt out/c2-ips.txt"
+          cp community/outdated-apps.json out/outdated-apps.json
+          files="out/full.txt.gz out/recent.txt.gz out/info.json out/votes.json out/domains.txt out/c2-ips.txt out/outdated-apps.json"
           gh release upload list $files --clobber
