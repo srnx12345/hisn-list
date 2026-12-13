@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0, pinned to the exact commit (a moved tag cannot run other code here)
 
       - name: Download the recent export (key stays secret)
         env:
@@ -52,18 +52,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 5000 --json body,labels > issues.json
+          gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 5000 --json body,labels,author > issues.json
           python3 - <<'PY'
           import json, re, datetime
-          votes = {}
+          # "votes": only what a maintainer confirmed (confirmed-malware / confirmed-safe) - the only part Hisn uses in its verdict.
+          # "pending": reports still waiting for review, one per GitHub account per hash, shown to users as information only
+          # (several new accounts filing reports must not be able to make a clean file look suspicious).
+          votes, pending, seen = {}, {}, set()
           for i in json.load(open("issues.json")):
               labels = {l["name"] for l in i.get("labels", [])}
-              kind = 0 if ("report" in labels or "confirmed-malware" in labels) else 1 if ("false-alarm" in labels or "confirmed-safe" in labels) else None
               m = re.search(r"\b[0-9a-fA-F]{64}\b", i.get("body") or "")
-              if kind is None or not m: continue
-              h = m.group(0).lower(); votes.setdefault(h, [0, 0])[kind] += 1
-          json.dump({"updated": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"), "votes": votes}, open("out/votes.json", "w"))
-          print(len(votes), "hashes with votes")
+              if not m: continue
+              h = m.group(0).lower()
+              if "confirmed-malware" in labels or "confirmed-safe" in labels:
+                  votes.setdefault(h, [0, 0])[0 if "confirmed-malware" in labels else 1] += 1
+              elif "report" in labels or "false-alarm" in labels:
+                  who = ((i.get("author") or {}).get("login") or "?").lower()
+                  if (h, who) in seen: continue
+                  seen.add((h, who)); pending.setdefault(h, [0, 0])[0 if "report" in labels else 1] += 1
+          json.dump({"updated": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"), "votes": votes, "pending": pending}, open("out/votes.json", "w"))
+          print(len(votes), "hashes with confirmed votes,", len(pending), "with pending reports")
           PY
 
       - name: Malicious sites for the Hisn browser extension
