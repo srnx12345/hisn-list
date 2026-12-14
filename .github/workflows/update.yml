@@ -176,7 +176,9 @@ jobs:
           cp community/outdated-apps.json out/outdated-apps.json
           # revoked.txt: hashes a maintainer confirmed safe. Every device removes them from its local database,
           # so a false alarm is fixed everywhere at once (not only in newly downloaded lists).
-          { grep -ioE '^[0-9a-f]{64}' community/safe.txt || true; } | tr 'A-F' 'a-f' | sort -u > out/revoked.txt
+          # first line is a comment so the file is never empty (GitHub rejects empty release assets); Hisn reads hash lines only
+          echo '# Hisn revoked hashes: confirmed safe by a maintainer' > out/revoked.txt
+          { grep -ioE '^[0-9a-f]{64}' community/safe.txt || true; } | tr 'A-F' 'a-f' | sort -u >> out/revoked.txt
           files="out/full.txt.gz out/recent.txt.gz out/info.json out/votes.json out/domains.txt out/c2-ips.txt out/outdated-apps.json out/revoked.txt"
           # Signed manifest: SHA-256 and size of every list (plus the weekly base files already in the release) and an increasing serial.
           # Hisn verifies it with the public list key built into the program and rejects any list that does not match.
