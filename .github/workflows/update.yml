@@ -171,7 +171,32 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          HISN_LIST_KEY: ${{ secrets.HISN_LIST_KEY }}
         run: |
           cp community/outdated-apps.json out/outdated-apps.json
-          files="out/full.txt.gz out/recent.txt.gz out/info.json out/votes.json out/domains.txt out/c2-ips.txt out/outdated-apps.json"
+          # revoked.txt: hashes a maintainer confirmed safe. Every device removes them from its local database,
+          # so a false alarm is fixed everywhere at once (not only in newly downloaded lists).
+          { grep -ioE '^[0-9a-f]{64}' community/safe.txt || true; } | tr 'A-F' 'a-f' | sort -u > out/revoked.txt
+          files="out/full.txt.gz out/recent.txt.gz out/info.json out/votes.json out/domains.txt out/c2-ips.txt out/outdated-apps.json out/revoked.txt"
+          # Signed manifest: SHA-256 and size of every list (plus the weekly base files already in the release) and an increasing serial.
+          # Hisn verifies it with the public list key built into the program and rejects any list that does not match.
+          mkdir -p cur && gh release download list -p base-info.json -p base-families.txt -D cur --clobber || true
+          python3 - $files <<'PY'
+          import hashlib, json, os, sys, time
+          paths = sys.argv[1:] + [p for p in ('cur/base-info.json', 'cur/base-families.txt') if os.path.exists(p)]
+          files = {}
+          for p in paths:
+              b = open(p, 'rb').read()
+              files[os.path.basename(p)] = {'sha256': hashlib.sha256(b).hexdigest(), 'size': len(b)}
+          json.dump({'serial': int(time.time()), 'date': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), 'files': files}, open('out/manifest.json', 'w'), separators=(',', ':'))
+          print(len(files), 'files in manifest')
+          PY
+          if [ -n "$HISN_LIST_KEY" ]; then
+            umask 077; printf '%s\n' "$HISN_LIST_KEY" > list-key.pem
+            openssl dgst -sha256 -sign list-key.pem -out out/manifest.sig out/manifest.json
+            rm -f list-key.pem
+            files="$files out/manifest.json out/manifest.sig"
+          else
+            echo "::warning::HISN_LIST_KEY secret is not set: lists are published without a signed manifest"
+          fi
           gh release upload list $files --clobber
