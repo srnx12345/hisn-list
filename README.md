@@ -8,6 +8,7 @@ A small list of SHA256 hashes of recently seen malware, rebuilt once a day and u
 - **Weekly base:** `base.db.gz` (the whole MalwareBazaar archive of Windows-relevant files plus ThreatFox file hashes, rebuilt once a week), with `base-families.txt` and `base-info.json` (version, counts, SHA256 of the file).
   Fixed-width lines `sha256|FFFF|DDDDD` sorted by hash: `FFFF` is the line number of the family in `base-families.txt` (0 = unknown), `DDDDD` the first-seen day since 2020-01-01. Built by `build-base.py`.
 - **Line format:** `sha256|family|day` where `day` is the number of days since 2020-01-01.
+- **Sites for the Hisn browser extension:** `domains.txt` (at most 4000: community reports and URLhaus by abuse.ch) and `sites-big.txt.gz` (the same sites first, then the [HaGeZi Threat Intelligence Feeds](https://github.com/hagezi/dns-blocklists), up to 1.5 million). `sites-big.txt.gz` contains data from HaGeZi DNS Blocklists, licensed under the [GNU GPL v3.0](https://github.com/hagezi/dns-blocklists/blob/main/LICENSE); this file is distributed under the same license. Big shared hosts (Google, Microsoft, GitHub, Dropbox, Discord...) are never blocked as a whole.
 
 No warranty: the list can contain mistakes. See the abuse.ch terms of use.
 

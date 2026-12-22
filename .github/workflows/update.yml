@@ -83,15 +83,22 @@ jobs:
           curl -fsS --max-time 180 --retry 2 -o urlhaus.csv "https://urlhaus-api.abuse.ch/v2/files/exports/${ABUSECH_AUTH_KEY}/recent.csv" || : > urlhaus.csv
           # keep yesterday's list if today's download gives nothing
           curl -fsSL --max-time 60 -o previous-domains.txt "https://github.com/${GITHUB_REPOSITORY}/releases/download/list/domains.txt" || : > previous-domains.txt
+          # Big list for extension 1.0.6+: HaGeZi Threat Intelligence Feeds (phishing, malware, scam, cryptojacking), GPL-3.0,
+          # https://github.com/hagezi/dns-blocklists. Yesterday's big list is kept if today's download fails or looks wrong.
+          curl -fsSL --max-time 180 --retry 2 -o hagezi-tif.txt "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif-onlydomains.txt" || : > hagezi-tif.txt
+          curl -fsSL --max-time 120 -o previous-big.txt.gz "https://github.com/${GITHUB_REPOSITORY}/releases/download/list/sites-big.txt.gz" || : > previous-big.txt.gz
           python3 - <<'PY'
-          import csv, re
+          import csv, gzip, re
           from urllib.parse import urlsplit
-          # big shared hosts are never blocked as a whole (one bad upload must not block the whole site)
-          keep_out = ("github.com", "githubusercontent.com", "google.com", "googleusercontent.com", "microsoft.com", "live.com", "dropbox.com", "dropboxusercontent.com", "discord.com", "discordapp.com", "discordapp.net", "amazonaws.com", "cloudfront.net", "bitbucket.org", "gitlab.com", "mediafire.com", "onedrive.com", "sharepoint.com", "telegram.org", "t.me", "yandex.ru", "mega.nz", "pastebin.com", "cdn.discordapp.com", "azureedge.net", "blob.core.windows.net", "r2.dev", "workers.dev", "pages.dev", "vercel.app", "netlify.app", "web.app", "firebaseapp.com", "appspot.com")
+          # the whole site and its subdomains are blocked, so a wrong entry must never block a site everyone uses:
+          # shared: the host itself serves everyone's files (docs.google.com, dropbox.com...) -> never blocked, nor anything under it
+          shared = ("github.com", "githubusercontent.com", "google.com", "googleusercontent.com", "googleapis.com", "gstatic.com", "youtube.com", "gmail.com", "microsoft.com", "live.com", "office.com", "office.net", "microsoftonline.com", "1drv.ms", "windows.net", "dropbox.com", "dropboxusercontent.com", "discord.com", "discordapp.com", "discordapp.net", "amazonaws.com", "amazon.com", "cloudfront.net", "apple.com", "icloud.com", "facebook.com", "fbcdn.net", "instagram.com", "whatsapp.com", "whatsapp.net", "twitter.com", "x.com", "linkedin.com", "wikipedia.org", "cloudflare.com", "bitbucket.org", "gitlab.com", "mediafire.com", "onedrive.com", "sharepoint.com", "telegram.org", "t.me", "yandex.ru", "mega.nz", "pastebin.com", "azureedge.net", "voltdownload.pro")
+          # tenant: every user gets an own subdomain (x.github.io, y.pages.dev...) -> the bad subdomain is blocked, the root never
+          tenant = ("github.io", "pages.dev", "workers.dev", "r2.dev", "vercel.app", "netlify.app", "web.app", "firebaseapp.com", "appspot.com", "blogspot.com", "wixsite.com", "weebly.com", "herokuapp.com", "azurewebsites.net", "000webhostapp.com", "glitch.me", "repl.co", "surge.sh", "framer.app", "webflow.io")
           rx = re.compile(r"^[a-z0-9.-]+\.[a-z]{2,}$")
           def ok(d):
               d = (d or "").strip().lower().rstrip(".")
-              if not rx.match(d) or any(d == k or d.endswith("." + k) for k in keep_out): return None
+              if not rx.match(d) or any(d == k or d.endswith("." + k) for k in shared) or d in tenant: return None
               return d
           def plain(path):
               try: lines = open(path, encoding="utf-8", errors="ignore").read().splitlines()
@@ -117,6 +124,20 @@ jobs:
                   if d not in out and len(out) < 4000: out.append(d)
           open("out/domains.txt", "w").write("\n".join(out) + "\n")
           print(len(out), "domains")
+          # big list: the same important sites first (the extension shows their names), then HaGeZi, at most 1.5 million
+          tif = [d for d in map(ok, plain("hagezi-tif.txt")) if d]
+          print(len(tif), "sites from HaGeZi TIF")
+          if len(tif) < 50000:
+              try: tif = [d for d in map(ok, gzip.open("previous-big.txt.gz", "rt", encoding="utf-8", errors="ignore").read().splitlines()) if d]
+              except Exception: tif = []
+              print("HaGeZi gave too little; keeping yesterday's big list:", len(tif))
+          big, seen = [], set()
+          for d in out + sorted(set(tif) - safe):
+              if d not in seen and len(big) < 1500000: seen.add(d); big.append(d)
+          with gzip.open("out/sites-big.txt.gz", "wt", encoding="utf-8", compresslevel=9) as f:
+              f.write("# Hisn web guard big list. Includes data from HaGeZi DNS Blocklists (GPL-3.0): https://github.com/hagezi/dns-blocklists\n")
+              f.write("\n".join(big) + "\n")
+          print(len(big), "domains in the big list")
           PY
 
       - name: Malware command servers (C2 addresses) for Hisn's connection check
@@ -179,7 +200,7 @@ jobs:
           # first line is a comment so the file is never empty (GitHub rejects empty release assets); Hisn reads hash lines only
           echo '# Hisn revoked hashes: confirmed safe by a maintainer' > out/revoked.txt
           { grep -ioE '^[0-9a-f]{64}' community/safe.txt || true; } | tr 'A-F' 'a-f' | sort -u >> out/revoked.txt
-          files="out/full.txt.gz out/recent.txt.gz out/info.json out/votes.json out/domains.txt out/c2-ips.txt out/outdated-apps.json out/revoked.txt"
+          files="out/full.txt.gz out/recent.txt.gz out/info.json out/votes.json out/domains.txt out/sites-big.txt.gz out/c2-ips.txt out/outdated-apps.json out/revoked.txt"
           # Signed manifest: SHA-256 and size of every list (plus the weekly base files already in the release) and an increasing serial.
           # Hisn verifies it with the public list key built into the program and rejects any list that does not match.
           mkdir -p cur && gh release download list -p base-info.json -p base-families.txt -D cur --clobber || true
