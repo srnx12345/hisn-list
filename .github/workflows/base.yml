@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: write
+  actions: write              # to start the daily list, see the last line
 
 concurrency:
   group: base-list
@@ -65,3 +66,5 @@ jobs:
           [ -f out/base-build.txt ] && files="out/base-build.txt"
           if [ "${BASE:-0}" = "1" ]; then files="$files out/base.db.gz out/base-families.txt out/base-info.json"; fi
           [ -n "$files" ] && gh release upload list $files --clobber || true
+          # the signed manifest still holds the old hashes of the base files, so Hisn would refuse the new base until tomorrow: sign again now
+          if [ "${BASE:-0}" = "1" ]; then gh workflow run update.yml -R "$GITHUB_REPOSITORY" || echo "::warning::could not start the daily list"; fi

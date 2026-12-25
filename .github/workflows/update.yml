@@ -9,6 +9,8 @@ on:
     paths:
       - 'community/**'
       - '.github/workflows/update.yml'
+      - 'never-block.txt'
+      - 'tenant-hosts.txt'
 
 permissions:
   contents: write
@@ -91,19 +93,26 @@ jobs:
           import csv, gzip, re
           from urllib.parse import urlsplit
           # the whole site and its subdomains are blocked, so a wrong entry must never block a site everyone uses:
-          # shared: the host itself serves everyone's files (docs.google.com, dropbox.com...) -> never blocked, nor anything under it
-          shared = ("github.com", "githubusercontent.com", "google.com", "googleusercontent.com", "googleapis.com", "gstatic.com", "youtube.com", "gmail.com", "microsoft.com", "live.com", "office.com", "office.net", "microsoftonline.com", "1drv.ms", "windows.net", "dropbox.com", "dropboxusercontent.com", "discord.com", "discordapp.com", "discordapp.net", "amazonaws.com", "amazon.com", "cloudfront.net", "apple.com", "icloud.com", "facebook.com", "fbcdn.net", "instagram.com", "whatsapp.com", "whatsapp.net", "twitter.com", "x.com", "linkedin.com", "wikipedia.org", "cloudflare.com", "bitbucket.org", "gitlab.com", "mediafire.com", "onedrive.com", "sharepoint.com", "telegram.org", "t.me", "yandex.ru", "mega.nz", "pastebin.com", "azureedge.net", "voltdownload.pro")
-          # tenant: every user gets an own subdomain (x.github.io, y.pages.dev...) -> the bad subdomain is blocked, the root never
-          tenant = ("github.io", "pages.dev", "workers.dev", "r2.dev", "vercel.app", "netlify.app", "web.app", "firebaseapp.com", "appspot.com", "blogspot.com", "wixsite.com", "weebly.com", "herokuapp.com", "azurewebsites.net", "000webhostapp.com", "glitch.me", "repl.co", "surge.sh", "framer.app", "webflow.io")
-          rx = re.compile(r"^[a-z0-9.-]+\.[a-z]{2,}$")
-          def ok(d):
-              d = (d or "").strip().lower().rstrip(".")
-              if not rx.match(d) or any(d == k or d.endswith("." + k) for k in shared) or d in tenant: return None
-              return d
           def plain(path):
               try: lines = open(path, encoding="utf-8", errors="ignore").read().splitlines()
               except FileNotFoundError: return []
               return [l.split("#")[0].strip() for l in lines if l.split("#")[0].strip()]
+          # shared: the host itself serves everyone's files (docs.google.com, dropbox.com, huggingface.co...) -> never blocked, nor anything under it
+          shared = {l.lower() for l in plain("never-block.txt")}
+          # tenant: every user gets an own subdomain (x.github.io, y.pages.dev...) -> the bad subdomain is blocked, the root never
+          tenant = {l.lower() for l in plain("tenant-hosts.txt")}
+          if len(shared) < 200 or len(tenant) < 40: raise SystemExit("never-block.txt or tenant-hosts.txt is missing or cut short: nothing is published")
+          # a site confirmed safe: itself, everything under it, and a parent entry that would block it
+          safe = {l.lower().strip(".") for l in plain("community/safe-domains.txt")}
+          safe_parents = {".".join(s.split(".")[i:]) for s in safe for i in range(1, s.count("."))}
+          rx = re.compile(r"^[a-z0-9.-]+\.[a-z]{2,}$")
+          def under(d, names):
+              p = d.split(".")
+              return any(".".join(p[i:]) in names for i in range(len(p)))
+          def ok(d):
+              d = (d or "").strip().lower().rstrip(".")
+              if not rx.match(d) or under(d, shared) or d in tenant or under(d, safe) or d in safe_parents: return None
+              return d
           online, older = set(), set()
           rows = [l for l in open("urlhaus.csv", encoding="utf-8", errors="ignore") if not l.startswith("#")]
           for r in csv.reader(rows):
@@ -113,14 +122,13 @@ jobs:
               if d: (online if r[3].strip().lower() == "online" else older).add(d)
           print(len(online), "online and", len(older), "older sites from URLhaus")
           community = {d for d in map(ok, plain("community/domains.txt")) if d}
-          safe = {l.lower() for l in plain("community/safe-domains.txt")}
           if not online and not older:
               print("URLhaus gave nothing; keeping the previous list")
               older = {d for d in map(ok, plain("previous-domains.txt")) if d}
           # community first, then sites still online, then the rest, at most 4000
           out = []
           for group in (community, online, older):
-              for d in sorted(group - safe):
+              for d in sorted(group):
                   if d not in out and len(out) < 4000: out.append(d)
           open("out/domains.txt", "w").write("\n".join(out) + "\n")
           print(len(out), "domains")
@@ -132,12 +140,15 @@ jobs:
               except Exception: tif = []
               print("HaGeZi gave too little; keeping yesterday's big list:", len(tif))
           big, seen = [], set()
-          for d in out + sorted(set(tif) - safe):
+          for d in out + sorted(set(tif)):
               if d not in seen and len(big) < 1500000: seen.add(d); big.append(d)
-          with gzip.open("out/sites-big.txt.gz", "wt", encoding="utf-8", compresslevel=9) as f:
-              f.write("# Hisn web guard big list. Includes data from HaGeZi DNS Blocklists (GPL-3.0): https://github.com/hagezi/dns-blocklists\n")
-              f.write("\n".join(big) + "\n")
-          print(len(big), "domains in the big list")
+          # too short means both downloads failed: publish nothing, so yesterday's big list stays in the release
+          if len(tif) < 50000: print("::warning::big list not built today; the previous one stays published")
+          else:
+              with gzip.open("out/sites-big.txt.gz", "wt", encoding="utf-8", compresslevel=9) as f:
+                  f.write("# Hisn web guard big list. Includes data from HaGeZi DNS Blocklists (GPL-3.0): https://github.com/hagezi/dns-blocklists\n")
+                  f.write("\n".join(big) + "\n")
+              print(len(big), "domains in the big list")
           PY
 
       - name: Malware command servers (C2 addresses) for Hisn's connection check
@@ -200,13 +211,15 @@ jobs:
           # first line is a comment so the file is never empty (GitHub rejects empty release assets); Hisn reads hash lines only
           echo '# Hisn revoked hashes: confirmed safe by a maintainer' > out/revoked.txt
           { grep -ioE '^[0-9a-f]{64}' community/safe.txt || true; } | tr 'A-F' 'a-f' | sort -u >> out/revoked.txt
-          files="out/full.txt.gz out/recent.txt.gz out/info.json out/votes.json out/domains.txt out/sites-big.txt.gz out/c2-ips.txt out/outdated-apps.json out/revoked.txt"
+          files="out/full.txt.gz out/recent.txt.gz out/info.json out/votes.json out/domains.txt out/c2-ips.txt out/outdated-apps.json out/revoked.txt"
+          keep="base-info.json base-families.txt"
+          if [ -f out/sites-big.txt.gz ]; then files="$files out/sites-big.txt.gz"; else keep="$keep sites-big.txt.gz"; fi
           # Signed manifest: SHA-256 and size of every list (plus the weekly base files already in the release) and an increasing serial.
           # Hisn verifies it with the public list key built into the program and rejects any list that does not match.
-          mkdir -p cur && gh release download list -p base-info.json -p base-families.txt -D cur --clobber || true
+          mkdir -p cur && for k in $keep; do gh release download list -p "$k" -D cur --clobber || true; done
           python3 - $files <<'PY'
           import hashlib, json, os, sys, time
-          paths = sys.argv[1:] + [p for p in ('cur/base-info.json', 'cur/base-families.txt') if os.path.exists(p)]
+          paths = sys.argv[1:] + [p for p in ('cur/base-info.json', 'cur/base-families.txt', 'cur/sites-big.txt.gz') if os.path.exists(p)]
           files = {}
           for p in paths:
               b = open(p, 'rb').read()
